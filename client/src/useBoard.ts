@@ -1,0 +1,153 @@
+import { useEffect, useRef, useState } from "react";
+import { io } from "socket.io-client";
+import {
+  apply,
+  empty,
+  type Change,
+  type Command,
+  type Point,
+} from "../../shared/state";
+export function useBoard(id: string) {
+  const state = useRef(empty()),
+    pending = useRef(new Map<string, Command>());
+  const cursors = useRef(new Map<string, Point & { name: string }>());
+  const [users, setUsers] = useState<{ id: string; name: string }[]>([]);
+  const [status, statusSet] = useState("Connecting"),
+    [role, setRole] = useState("");
+  const [error, setError] = useState("");
+  const redraw = useRef<(change?: Change) => void>(() => {}),
+    pointer = useRef(() => {});
+  const [socket] = useState(() =>
+    io({ auth: { board: id }, autoConnect: false, transports: ["websocket"] }),
+  );
+  const flush = useRef(() => {});
+  useEffect(() => {
+    let ready = false,
+      busy = false,
+      syncing = false,
+      closed = false;
+    function sync() {
+      if (syncing || !socket.connected) return;
+      syncing = true;
+      socket
+        .timeout(10000)
+        .emit(
+          "sync",
+          state.current.seq,
+          (
+            err: Error,
+            data: { events: Change[]; seq: number; role: string },
+          ) => {
+            syncing = false;
+            if (closed || err || !socket.connected) return;
+            for (const e of data.events) apply(state.current, e);
+            if (state.current.seq < data.seq) return sync();
+            setRole(data.role);
+            ready = true;
+            redraw.current();
+            flush.current();
+          },
+        );
+    }
+    flush.current = () => {
+      if (!ready || busy) return;
+      const cmd = pending.current.values().next().value;
+      if (!cmd) {
+        statusSet("Saved");
+        return;
+      }
+      statusSet("Saving…");
+      busy = true;
+      socket.timeout(5000).emit("op", cmd, (err: Error, result: string) => {
+        busy = false;
+        if (err || result === "retry") {
+          if (!closed) setTimeout(() => flush.current(), 800);
+          return;
+        }
+        pending.current.delete(cmd.id);
+        if (result !== "ok") setError("Edit rejected: " + result);
+        else if (!state.current.ops[cmd.id]) sync();
+        flush.current();
+      });
+    };
+    socket
+      .on("connect", sync)
+      .on("connect_error", (e) =>
+        statusSet(
+          e.message === "Access denied" ? "Access denied" : "Reconnecting…",
+        ),
+      );
+    socket.on("disconnect", (reason) => {
+      ready = false;
+      statusSet(
+        reason === "io server disconnect"
+          ? "Session changed · reload"
+          : "Offline · edits queued",
+      );
+      cursors.current.clear();
+      pointer.current();
+      setUsers([]);
+    });
+    socket.on("users", (list) => {
+      setUsers(list);
+      for (const key of cursors.current.keys())
+        if (!list.some((u: { id: string }) => u.id === key))
+          cursors.current.delete(key);
+      pointer.current();
+    });
+    socket.on("cursor", (p) => {
+      cursors.current.set(p.id, p);
+      pointer.current();
+    });
+    socket.on("change", (e: Change) => {
+      if (apply(state.current, e)) redraw.current(e);
+      else if (e.seq > state.current.seq) sync();
+    });
+    const offline = () => {
+      socket.disconnect();
+      statusSet("Offline · edits queued");
+    };
+    const online = () => {
+      socket.connect();
+    };
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
+    if (navigator.onLine) online();
+    else offline();
+    const timer = setInterval(() => {
+      if (!ready) sync();
+      else socket.volatile.emit("version", state.current.seq);
+    }, 4000);
+    socket.on("stale", sync);
+    const warn = (e: BeforeUnloadEvent) => {
+      if (pending.current.size) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      closed = true;
+      clearInterval(timer);
+      window.removeEventListener("offline", offline);
+      window.removeEventListener("online", online);
+      window.removeEventListener("beforeunload", warn);
+      socket.removeAllListeners();
+      socket.disconnect();
+    };
+  }, [socket]);
+  function send(cmd: Command) {
+    pending.current.set(cmd.id, cmd);
+    flush.current();
+  }
+  return {
+    state,
+    send,
+    role,
+    status,
+    users,
+    cursors,
+    redraw,
+    pointer,
+    socket,
+    error,
+    pending,
+  };
+}
