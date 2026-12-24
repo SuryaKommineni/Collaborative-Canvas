@@ -202,8 +202,11 @@ export async function createApp(path = process.env.DB_PATH || "canvas.sqlite") {
       next(Error("Access denied"));
     }
   });
+  let closing = false;
   async function presence(id: string) {
+    if (closing) return;
     const sockets = await io.in(id).fetchSockets();
+    if (closing) return;
     io.to(id).emit(
       "users",
       sockets.map((s) => ({ id: s.id, name: s.data.user.name })),
@@ -314,6 +317,7 @@ export async function createApp(path = process.env.DB_PATH || "canvas.sqlite") {
   return {
     http,
     async close() {
+      closing = true;
       await io.close();
       await Promise.all(cleanup.map((f) => f()));
       await db.close();
