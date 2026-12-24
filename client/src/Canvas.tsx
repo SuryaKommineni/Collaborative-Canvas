@@ -52,7 +52,21 @@ function bounds(s: Shape) {
     ];
   return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 }
-export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
+type Board = ReturnType<typeof useBoard>;
+type CanvasModel = Pick<
+  Board,
+  | "role"
+  | "state"
+  | "send"
+  | "pending"
+  | "cursors"
+  | "redraw"
+  | "refreshPreview"
+  | "pointer"
+> & {
+  socket?: Board["socket"];
+};
+export function Canvas({ model: m }: { model: CanvasModel }) {
   const base = useRef<HTMLCanvasElement>(null),
     preview = useRef<HTMLCanvasElement>(null),
     pointers = useRef<HTMLCanvasElement>(null);
@@ -321,7 +335,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
       const p = world(e);
       if (e.timeStamp - last > 40) {
         last = e.timeStamp;
-        m.socket.volatile.emit("cursor", p);
+        m.socket?.volatile.emit("cursor", p);
       }
       if (e.pointerId !== active) return;
       if (pan) {
@@ -344,7 +358,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
             stroke = { ...stroke, points: [p] };
           }
         } else pts[1] = p;
-        if (e.timeStamp - sent > 50 && m.socket.connected) {
+        if (e.timeStamp - sent > 50 && m.socket?.connected) {
           sent = e.timeStamp;
           const stride = Math.ceil(stroke.points.length / 192);
           m.socket.volatile.emit("preview", {
@@ -374,7 +388,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
             transform: moving.transform,
           });
       }
-      if (stroke && m.socket.connected) m.socket.emit("preview", null);
+      if (stroke && m.socket?.connected) m.socket.emit("preview", null);
       stroke = undefined;
       moving = undefined;
       active = undefined;
@@ -420,7 +434,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
       else remote.delete(id);
       schedule();
     }
-    m.socket.on("preview", showPreview);
+    m.socket?.on("preview", showPreview);
     const expire = setInterval(() => {
       for (const [id, p] of remote)
         if (p.until < Date.now()) showPreview(id, null);
@@ -454,7 +468,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
     window.addEventListener("keydown", key);
     return () => {
       clearInterval(expire);
-      m.socket.off("preview", showPreview);
+      m.socket?.off("preview", showPreview);
       resize.disconnect();
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", key);

@@ -3,7 +3,7 @@
 Collaborative Canvas is a shared whiteboard for teams working through ideas together.
 Sketch a flow, see where teammates are pointing, and undo your own edits without removing theirs. Reopen the same board later instead of passing screenshots back and forth.
 
-[Try the live demo](https://collaborative-canvas-abbg.onrender.com/) · [Run locally](#installation--setup) · [API reference](#api-documentation) · [Engineering notes](./ARCHITECTURE.md)
+[Try Demo — No registration required](https://collaborative-canvas-1.onrender.com/demo/try.html#demo) · [Sign in for collaboration](https://collaborative-canvas-abbg.onrender.com/) · [Run locally](#installation--setup) · [API reference](#api-documentation) · [Engineering notes](./ARCHITECTURE.md)
 
 ## Screenshots & demo
 
@@ -18,7 +18,9 @@ Two collaborators mapping a checkout flow. The purple cursor shows where Maya is
 
 </details>
 
-**Demo storage:** Use sample data. Unless Render has a persistent disk or an external database, restarting or redeploying the service can erase accounts and boards.
+**Private demo:** The static site loads independently of the account server. Drawings stay in memory in the current tab. Download a PNG before you exit or refresh. No account, database or WebSocket is used. To collaborate, sign in and create a separate board.
+
+**Hosted accounts:** Use sample data. Unless Render has a persistent disk or an external database, restarting or redeploying the service can erase accounts and boards.
 
 ## Features
 
@@ -76,6 +78,12 @@ compose.yaml       Local app, MongoDB and Redis services
 ```
 
 ## Installation & setup
+
+### Demo only
+
+The existing static Render site publishes `client/` directly. Its [standalone entry](./client/src/standalone.tsx) uses the same drawing surface as signed-in boards. The generated [demo bundle](./client/demo/) is included because this host serves files without a build step. After changing the demo or shared UI, run `npm run build:demo` and include the refreshed files in the change.
+
+To preview without the account server, run `npm ci`, then `npm run build:demo` and `npx vite preview --outDir demo --port 3211`. Open [the static demo](http://localhost:3211/try.html#demo). The first visit needs a connection to the static host; drawing and export work offline once loaded.
 
 ### Local app with SQLite
 

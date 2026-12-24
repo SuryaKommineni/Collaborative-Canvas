@@ -1,4 +1,11 @@
 @import "tailwindcss";
+@source not "../demo";
+.demo-button {
+  background: #f0edff;
+  color: #4432b3;
+  border-color: #d6ceff;
+  padding: 12px 6px;
+}
 .drawing-cursor {
   cursor: url("./crosshair.svg") 16 16, crosshair;
 }

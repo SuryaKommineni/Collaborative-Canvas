@@ -1,4 +1,3 @@
-import mongoose from "mongoose";
 import { DatabaseSync } from "node:sqlite";
 import {
   apply,
@@ -21,8 +20,10 @@ export async function storage(path: string) {
   db?.exec(
     "CREATE TABLE IF NOT EXISTS records (bucket TEXT, key TEXT, value TEXT, PRIMARY KEY(bucket,key))",
   );
-  if (mongo) await mongoose.connect(mongo);
+  const mongoose = mongo ? (await import("mongoose")).default : undefined;
+  if (mongo) await mongoose?.connect(mongo);
   function model(name: Table) {
+    if (!mongoose) throw Error("MongoDB is not configured");
     return (
       mongoose.models[name] ??
       mongoose.model(
@@ -122,7 +123,7 @@ export async function storage(path: string) {
     },
     async close() {
       db?.close();
-      if (mongo) await mongoose.disconnect();
+      await mongoose?.disconnect();
     },
   };
 }

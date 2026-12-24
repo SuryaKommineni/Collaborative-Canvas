@@ -1,5 +1,11 @@
 # Architecture
 
+## Private demo
+
+The static entry and the account login page both mount the same demo component. It applies commands to an in-memory reducer with a tab-local sequence instead of starting a socket or writing to the server. Exiting unmounts the board. No demo data migrates into an account.
+
+The static host serves the demo even when the Node service is asleep. Account actions still depend on that service. The backend imports MongoDB and Redis libraries only when configured; this reduces work on SQLite startup but cannot prevent hosting-level sleep.
+
 ## Boundaries
 
 React renders authentication, dashboard, sharing and the board shell. Zustand stores tool preferences. The [connection hook](./client/src/useBoard.ts) keeps the event index, retry queue and cursor positions in refs. The [drawing surface](./client/src/Canvas.tsx) uses separate canvases for committed objects, transient previews and collaborator cursors. Inverse camera transforms convert pointer positions to world coordinates. New drawings paint incrementally; camera changes, transforms and history edits rebuild visible objects. Previews use animation frames and sampled volatile messages. Image decoding is cached per mounted board.

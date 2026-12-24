@@ -6,8 +6,6 @@ import { randomUUID, randomBytes } from "node:crypto";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import { Server } from "socket.io";
-import { createAdapter } from "@socket.io/redis-adapter";
-import { createClient } from "redis";
 import { z } from "zod";
 import {
   command,
@@ -21,12 +19,10 @@ import {
 import { storage } from "./store";
 
 const email = z.email().max(254).toLowerCase();
-const preview = shape
-  .omit({ text: true, image: true })
-  .extend({
-    points: z.array(point).min(1).max(192),
-    tool: z.enum(["Pen", "Erase", "Box", "Line", "Ellipse"]),
-  });
+const preview = shape.omit({ text: true, image: true }).extend({
+  points: z.array(point).min(1).max(192),
+  tool: z.enum(["Pen", "Erase", "Box", "Line", "Ellipse"]),
+});
 const credentials = z.object({
   email,
   password: z
@@ -60,6 +56,10 @@ export async function createApp(path = process.env.DB_PATH || "canvas.sqlite") {
   const cleanup: Array<() => Promise<unknown>> = [];
   if (process.env.REDIS_URL) {
     if (!process.env.MONGO_URI) throw Error("Redis requires shared MongoDB");
+    const [{ createAdapter }, { createClient }] = await Promise.all([
+      import("@socket.io/redis-adapter"),
+      import("redis"),
+    ]);
     const pub = createClient({ url: process.env.REDIS_URL }),
       sub = pub.duplicate();
     for (const c of [pub, sub]) {

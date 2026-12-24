@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas } from "./Canvas";
+import { Demo, DemoButton } from "./Demo";
 import { useBoard } from "./useBoard";
 import "./style.css";
 type Listing = { id: string; title: string; updated: number; role: string };
@@ -25,8 +26,14 @@ async function api(path: string, method = "GET", body?: unknown) {
     );
   return res.json();
 }
-function Login() {
-  const [register, toggle] = useState(false),
+function Login({
+  startDemo,
+  unavailable,
+}: {
+  startDemo: () => void;
+  unavailable: boolean;
+}) {
+  const [register, toggle] = useState(location.hash === "#register"),
     [error, set] = useState("");
   return (
     <main className="login">
@@ -40,6 +47,8 @@ function Login() {
               "POST",
               Object.fromEntries(new FormData(e.currentTarget)),
             );
+            if (location.hash === "#register")
+              history.replaceState(null, "", location.pathname);
             location.reload();
           } catch (e) {
             set((e as Error).message);
@@ -74,7 +83,13 @@ function Login() {
         >
           {register ? "Back to sign in" : "Create account"}
         </button>
-        <span role="alert">{error}</span>
+        <DemoButton start={startDemo} />
+        <span role="alert">
+          {error ||
+            (unavailable
+              ? "Account service unavailable. You can still try the demo."
+              : "")}
+        </span>
       </form>
     </main>
   );
@@ -286,17 +301,36 @@ function Whiteboard({ board }: { board: Listing }) {
   );
 }
 function App() {
+  const [demo, setDemo] = useState(location.hash === "#demo");
   const [home, set] = useState<Home | null>(),
     [error, fail] = useState(false);
   useEffect(() => {
+    if (demo) return;
+    let active = true;
     api("boards")
-      .then(set)
-      .catch((e) => (e.message.startsWith("Sign in") ? set(null) : fail(true)));
-  }, []);
-  if (error) return <p>Cannot load boards. Please reload.</p>;
-  if (home === undefined) return null;
-  if (!home) return <Login />;
-  const id = location.hash.slice(1),
+      .then((data) => {
+        if (active) set(data);
+      })
+      .catch((e) => {
+        if (active) e.message.startsWith("Sign in") ? set(null) : fail(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [demo]);
+  if (demo)
+    return (
+      <Demo
+        exit={() => {
+          if (location.hash === "#demo")
+            history.replaceState(null, "", location.pathname);
+          setDemo(false);
+        }}
+      />
+    );
+  if (!home)
+    return <Login startDemo={() => setDemo(true)} unavailable={error} />;
+  const id = location.hash === "#register" ? "" : location.hash.slice(1),
     board = home.boards.find((b) => b.id === id);
   if (id && !board)
     return (

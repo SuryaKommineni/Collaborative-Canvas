@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Collaborative Canvas</title>
     <script>
-      // Preserve bookmarks from the original static-only Render site.
+      // The original static host publishes client/ without running Vite.
       if (location.hostname === "collaborative-canvas-1.onrender.com") {
-        location.replace("https://collaborative-canvas-abbg.onrender.com/" + location.hash);
+        const landing = !location.hash || location.hash === "#demo";
+        location.replace((landing ? "/demo/try.html" : "https://collaborative-canvas-abbg.onrender.com/") + location.hash);
       }
     </script>
   </head>
