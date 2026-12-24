@@ -236,7 +236,13 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
         const a = start;
         input.onchange = async () => {
           if (!input.files?.length) return;
-          const img = await createImageBitmap(input.files[0]);
+          let img: ImageBitmap;
+          try {
+            img = await createImageBitmap(input.files[0]);
+          } catch {
+            alert("Cannot open this image. Choose a valid PNG or JPEG.");
+            return;
+          }
           const el = document.createElement("canvas");
           el.width = 640;
           el.height = Math.max(

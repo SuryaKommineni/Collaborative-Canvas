@@ -205,8 +205,12 @@ function Share({ board, close }: { board: Listing; close: () => void }) {
         <button
           type="button"
           onClick={async () => {
-            await navigator.clipboard.writeText(location.href);
-            set("Link copied");
+            try {
+              await navigator.clipboard.writeText(location.href);
+              set("Link copied");
+            } catch {
+              set("Copy blocked. Select the link above and copy it manually.");
+            }
           }}
         >
           Copy link
@@ -236,6 +240,21 @@ function Share({ board, close }: { board: Listing; close: () => void }) {
 function Whiteboard({ board }: { board: Listing }) {
   const model = useBoard(board.id),
     [share, set] = useState(false);
+  if (model.sessionEnded)
+    return (
+      <main className="login">
+        <section className="panel grid gap-4">
+          <h1>Session changed</h1>
+          <p>Reload to check whether you still have access to this board.</p>
+          {model.pending.current.size > 0 && (
+            <p role="alert">Reloading will discard unsaved edits.</p>
+          )}
+          <button className="primary" onClick={() => location.reload()}>
+            Reload board
+          </button>
+        </section>
+      </main>
+    );
   return (
     <main className="flex flex-col h-dvh">
       <header className="bg-white p-3 border-b border-slate-200">

@@ -15,6 +15,7 @@ export function useBoard(id: string) {
   const [status, statusSet] = useState("Connecting"),
     [role, setRole] = useState("");
   const [error, setError] = useState("");
+  const [sessionEnded, setSessionEnded] = useState(false);
   const redraw = useRef<(change?: Change) => void>(() => {}),
     pointer = useRef(() => {});
   const [socket] = useState(() =>
@@ -70,20 +71,19 @@ export function useBoard(id: string) {
         flush.current();
       });
     };
-    socket
-      .on("connect", sync)
-      .on("connect_error", (e) =>
-        statusSet(
-          e.message === "Access denied" ? "Access denied" : "Reconnecting…",
-        ),
-      );
+    function endSession() {
+      ready = false;
+      setRole("");
+      setSessionEnded(true);
+    }
+    socket.on("connect", sync).on("connect_error", (e) => {
+      if (e.message === "Access denied") endSession();
+      else statusSet("Reconnecting…");
+    });
     socket.on("disconnect", (reason) => {
       ready = false;
-      statusSet(
-        reason === "io server disconnect"
-          ? "Session changed · reload"
-          : "Offline · edits queued",
-      );
+      if (reason === "io server disconnect") endSession();
+      else statusSet("Offline · edits queued");
       cursors.current.clear();
       pointer.current();
       setUsers([]);
@@ -138,6 +138,7 @@ export function useBoard(id: string) {
     flush.current();
   }
   return {
+    sessionEnded,
     state,
     send,
     role,
