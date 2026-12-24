@@ -1,6 +1,7 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package*.json ./
+COPY server/build-client.js ./server/
 RUN npm ci
 COPY . .
 RUN npm run build && npm prune --omit=dev

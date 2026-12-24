@@ -1,5 +1,7 @@
 # Collaborative Canvas
 
+[Live demo on Render](https://collaborative-canvas-1.onrender.com/) · Use test data only. Without a persistent disk or MongoDB, demo accounts and boards can disappear on restart or redeployment.
+
 A shared whiteboard built with React, TypeScript, Vite, Tailwind CSS, Zustand, Canvas 2D, Express and Socket.IO. Each board has a private membership list and an ordered, persistent edit log.
 
 ## Run locally
@@ -21,6 +23,8 @@ Open [localhost:3000](http://localhost:3000). For frontend hot reload, keep the 
 5. Wait for **Saved** before closing. Edits are queued in memory while disconnected. Do not close or reload with pending edits.
 
 ## Configuration
+
+The existing Render service can use `npm install` and `node server/server.js`. The prepare hook builds the client on Render. For durable hosting, set MONGO_URI or mount a persistent disk and point DB_PATH to it. Set JWT_SECRET to retain sessions across restarts. Single-instance Render demos generate a temporary secret if none is provided.
 
 Set environment variables in the launching shell. The local default uses a SQLite file, not a cloud service.
 

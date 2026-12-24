@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "A real-time collaborative drawing canvas built with Node.js, Express, Socket.io, and HTML5 Canvas.",
   "scripts": {
-    "start": "tsx server/start.ts",
+    "start": "node server/server.js",
+    "prepare": "node server/build-client.js",
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "vitest run --root . tests/ --exclude **/*.spec.ts",
