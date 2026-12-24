@@ -4,6 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Collaborative Canvas</title>
+    <script>
+      // Preserve bookmarks from the original static-only Render site.
+      if (location.hostname === "collaborative-canvas-1.onrender.com") {
+        location.replace("https://collaborative-canvas-abbg.onrender.com/" + location.hash);
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

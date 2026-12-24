@@ -1,6 +1,6 @@
 # Collaborative Canvas
 
-[Live demo on Render](https://collaborative-canvas-1.onrender.com/) · Use test data only. Without a persistent disk or MongoDB, demo accounts and boards can disappear on restart or redeployment.
+[Live demo on Render](https://collaborative-canvas-abbg.onrender.com/) · Use test data only. Without a persistent disk or MongoDB, demo accounts and boards can disappear on restart or redeployment.
 
 A shared whiteboard built with React, TypeScript, Vite, Tailwind CSS, Zustand, Canvas 2D, Express and Socket.IO. Each board has a private membership list and an ordered, persistent edit log.
 
