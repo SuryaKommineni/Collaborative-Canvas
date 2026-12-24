@@ -7,7 +7,7 @@
     "prepare": "node server/build-client.js",
     "dev": "vite",
     "build": "tsc && vite build",
-    "test": "vitest run --root . tests/ --exclude **/*.spec.ts",
+    "test": "vitest run --root . tests/ --exclude \"**/*.spec.ts\"",
     "e2e": "playwright test",
     "load": "tsx tests/load.ts",
     "coverage": "npm test -- --coverage --coverage.include=shared/state.ts"
