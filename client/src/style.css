@@ -1,4 +1,7 @@
 @import "tailwindcss";
+.drawing-cursor {
+  cursor: url("./crosshair.svg") 16 16, crosshair;
+}
 body {
   font: 15px system-ui;
   color: #192542;

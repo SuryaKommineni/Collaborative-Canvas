@@ -432,8 +432,30 @@ test("Private link, live collaboration, personal undo, viewer and removal", asyn
     await expect(button(viewer, "Update access")).toHaveCount(0);
     await click(viewer, "Close");
     await expect(p.locator("header").first()).toContainText("Kai");
+    await expect(p.getByLabel("Drawing area")).toHaveCSS(
+      "cursor",
+      /url\(.+\) 16 16, crosshair/,
+    );
     await drag(p, 50, 90, 260, 90);
     await ink(guest, 100, 90);
+    await expect
+      .poll(() =>
+        guest.getByLabel("Drawing area").evaluate((el) => {
+          const canvas = el as HTMLCanvasElement;
+          const pixels = canvas
+            .getContext("2d")!
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (
+              pixels[i + 3] === 255 &&
+              pixels[i] + pixels[i + 1] + pixels[i + 2] === 0
+            )
+              return true;
+          }
+          return false;
+        }),
+      )
+      .toBe(true);
     await ink(viewer, 100, 90);
     await click(guest, "Box");
     await drag(guest, 60, 180, 280, 260);

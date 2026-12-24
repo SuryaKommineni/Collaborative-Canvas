@@ -185,8 +185,12 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
     function cursors() {
       clear(cursor);
       for (const p of m.cursors.current.values()) {
-        cursor.fillStyle = "#5542d7";
+        cursor.fillStyle = "#000";
+        cursor.strokeStyle = "#fff";
+        cursor.lineWidth = 3 / zoom;
+        cursor.lineJoin = "round";
         cursor.font = 14 / zoom + "px system-ui";
+        cursor.strokeText("➤ " + p.name, p.x, p.y);
         cursor.fillText("➤ " + p.name, p.x, p.y);
       }
     }
@@ -511,7 +515,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
         <canvas ref={preview} />
         <canvas
           aria-label="Drawing area"
-          className={edit ? "cursor-crosshair" : "cursor-grab"}
+          className={edit && tool !== "Pan" ? "drawing-cursor" : "cursor-grab"}
           ref={pointers}
         />
       </div>
