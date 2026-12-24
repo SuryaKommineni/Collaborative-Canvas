@@ -81,7 +81,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
       c.clearRect(0, 0, c.canvas.width, c.canvas.height);
       c.setTransform(zoom, 0, 0, zoom, x, y);
     }
-    function paint(c: CanvasRenderingContext2D, item: Item) {
+    function paint(c: CanvasRenderingContext2D, item: Item, ghost = false) {
       const { shape: s } = item,
         a = s.points[0],
         b = s.points.at(-1)!,
@@ -132,8 +132,8 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
           break;
         default:
           if (s.tool === "Erase") {
-            if (c === ink) c.globalCompositeOperation = "destination-out";
-            else c.strokeStyle = "#aaa";
+            if (ghost) c.strokeStyle = "#aaa";
+            else c.globalCompositeOperation = "destination-out";
           }
           c.moveTo(a.x, a.y);
           if (s.tool === "Line") c.lineTo(b.x, b.y);
@@ -142,15 +142,36 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
       }
       c.restore();
     }
+    function paintPending(c: CanvasRenderingContext2D) {
+      for (const cmd of m.pending.current.values()) {
+        if (cmd.kind === "draw")
+          paint(c, { shape: cmd.shape, transform: identity });
+      }
+    }
     function overlay() {
       clear(temp);
+      // destination-out cannot erase pixels on a different canvas. While
+      // erasing, composite from the pristine ink bitmap in screen space.
+      const erasing =
+        stroke?.tool === "Erase" ||
+        Array.from(m.pending.current.values()).some(
+          (cmd) => cmd.kind === "draw" && cmd.shape.tool === "Erase",
+        );
+      ink.canvas.style.visibility = erasing ? "hidden" : "";
+      if (erasing && ink.canvas.width && ink.canvas.height) {
+        temp.save();
+        temp.resetTransform();
+        temp.drawImage(ink.canvas, 0, 0);
+        temp.restore();
+      }
+      paintPending(temp);
       for (const p of remote.values())
-        paint(temp, { shape: p.shape, transform: identity });
+        paint(temp, { shape: p.shape, transform: identity }, true);
       if (stroke) paint(temp, { shape: stroke, transform: identity });
       const item =
         moving || (selected && objects(m.state.current).get(selected));
       if (item) {
-        if (moving) paint(temp, item);
+        if (moving) paint(temp, item, true);
         temp.save();
         temp.setTransform(temp.getTransform().multiply(matrix(item)));
         const [l, t, w, h] = bounds(item.shape);
@@ -172,6 +193,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
     function render(e?: Change) {
       if (e?.kind === "draw") {
         paint(ink, { shape: e.shape, transform: identity });
+        overlay();
         return;
       }
       clear(ink);
@@ -180,6 +202,7 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
       cursors();
     }
     m.redraw.current = render;
+    m.refreshPreview.current = schedule;
     m.pointer.current = cursors;
     function schedule() {
       if (!frame)
@@ -359,9 +382,13 @@ export function Canvas({ model: m }: { model: ReturnType<typeof useBoard> }) {
         el.width = ink.canvas.width;
         el.height = ink.canvas.height;
         const c = el.getContext("2d")!;
+        c.drawImage(ink.canvas, 0, 0);
+        c.setTransform(ink.getTransform());
+        paintPending(c);
+        c.resetTransform();
+        c.globalCompositeOperation = "destination-over";
         c.fillStyle = "white";
         c.fillRect(0, 0, el.width, el.height);
-        c.drawImage(ink.canvas, 0, 0);
         const link = document.createElement("a");
         link.download = "board.png";
         link.href = el.toDataURL();

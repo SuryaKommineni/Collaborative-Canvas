@@ -17,6 +17,7 @@ it("exposes drawing controls only to writers", () => {
     socket: io({ autoConnect: false }),
     role: "viewer",
     redraw: {},
+    refreshPreview: {},
     pointer: {},
   } as ReturnType<typeof useBoard>;
   const view = render(<Canvas model={model} />);

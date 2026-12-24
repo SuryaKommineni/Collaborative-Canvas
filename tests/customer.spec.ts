@@ -63,6 +63,113 @@ async function remove(p: Page, title: string) {
   await expect(p.getByRole("heading", { name: title })).toHaveCount(0);
 }
 test.setTimeout(90000);
+test("Pending strokes stay visible until ordered sync, retry or rejection", async ({
+  page: p,
+}) => {
+  let hold = false,
+    retries = 0,
+    reject = false;
+  const delayed: (() => void)[] = [];
+  const ids: string[] = [];
+  await p.routeWebSocket("**/socket.io/**", (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((msg) => {
+      if (hold && typeof msg === "string" && msg.startsWith('42["change"'))
+        return;
+      ws.send(msg);
+    });
+    ws.onMessage((msg) => {
+      if (typeof msg === "string") {
+        const match = msg.match(/^42(\d+)\["(op|sync)",/);
+        if (match?.[2] === "sync" && hold) {
+          delayed.push(() => server.send(msg));
+          return;
+        }
+        if (match?.[2] === "op") {
+          ids.push(JSON.parse(msg.slice(2 + match[1].length))[1].id);
+          if (retries > 0) {
+            retries--;
+            ws.send("43" + match[1] + '["retry"]');
+            return;
+          }
+          if (reject) {
+            server.send("42" + match[1] + '["op",{}]');
+            return;
+          }
+        }
+      }
+      server.send(msg);
+    });
+  });
+  await register(p, "Jordan", email("latency"));
+  await create(p, "Delayed confirmations");
+  const preview = (x: number, y: number) =>
+    p
+      .locator("canvas")
+      .nth(1)
+      .evaluate(
+        (el, [x, y]) =>
+          (el as HTMLCanvasElement).getContext("2d")!.getImageData(x, y, 1, 1)
+            .data[3],
+        [x, y],
+      );
+  hold = true;
+  await drag(p, 40, 50, 260, 50);
+  await expect.poll(() => delayed.length).toBeGreaterThan(0);
+  await ink(p, 120, 50, 0);
+  await expect.poll(() => preview(120, 50)).toBe(255);
+  await drag(p, 40, 100, 260, 100);
+  await expect.poll(() => preview(120, 100)).toBe(255);
+  await expect(p.getByText(/Saving/)).toBeVisible();
+  await shot(p, "Two strokes while server history is delayed");
+  hold = false;
+  for (const release of delayed) release();
+  await saved(p);
+  await ink(p, 120, 50);
+  await ink(p, 120, 100);
+  await expect.poll(() => preview(120, 50)).toBe(0);
+  expect(ids).toHaveLength(2);
+  retries = 1;
+  await drag(p, 40, 150, 260, 150);
+  await expect.poll(() => preview(120, 150)).toBe(255);
+  await ink(p, 120, 150);
+  await saved(p);
+  expect(ids[2]).toBe(ids[3]);
+  await click(p, "Undo");
+  await ink(p, 120, 150, 0);
+  await ink(p, 120, 100);
+  await p.context().setOffline(true);
+  await expect(p.getByText(/Offline/)).toBeVisible();
+  await drag(p, 40, 200, 260, 200);
+  await click(p, "Erase");
+  await drag(p, 120, 25, 120, 225);
+  await expect(p.locator("canvas").first()).toBeHidden();
+  await ink(p, 120, 50);
+  for (const y of [50, 100, 200]) {
+    await expect.poll(() => preview(120, y)).toBe(0);
+    expect(await preview(80, y)).toBe(255);
+  }
+  await shot(p, "Offline eraser crossing confirmed and pending strokes");
+  await p.context().setOffline(false);
+  await saved(p);
+  await expect(p.locator("canvas").first()).toBeVisible();
+  await ink(p, 120, 50, 0);
+  await ink(p, 120, 200, 0);
+  await ink(p, 80, 200);
+  await click(p, "Undo");
+  await ink(p, 120, 50);
+  await ink(p, 120, 200);
+  reject = true;
+  await drag(p, 120, 25, 120, 225);
+  await expect(p.getByText(/Edit rejected/)).toBeVisible();
+  await expect(p.locator("canvas").first()).toBeVisible();
+  await ink(p, 120, 50);
+  await ink(p, 120, 200);
+  await p.reload();
+  await saved(p);
+  await ink(p, 120, 200);
+  await ink(p, 120, 150, 0);
+});
 test("Phone: touch input, blocked clipboard and damaged image", async ({
   browser,
 }) => {

@@ -17,6 +17,7 @@ export function useBoard(id: string) {
   const [error, setError] = useState("");
   const [sessionEnded, setSessionEnded] = useState(false);
   const redraw = useRef<(change?: Change) => void>(() => {}),
+    refreshPreview = useRef(() => {}),
     pointer = useRef(() => {});
   const [socket] = useState(() =>
     io({ auth: { board: id }, autoConnect: false, transports: ["websocket"] }),
@@ -27,6 +28,13 @@ export function useBoard(id: string) {
       busy = false,
       syncing = false,
       closed = false;
+    // Only ordered events advance the confirmed board. An ack alone has no
+    // sequence number and can arrive before the broadcast or after a retry.
+    function confirm(e: Change) {
+      if (!apply(state.current, e)) return false;
+      pending.current.delete(e.id);
+      return true;
+    }
     function sync() {
       if (syncing || !socket.connected) return;
       syncing = true;
@@ -41,11 +49,11 @@ export function useBoard(id: string) {
           ) => {
             syncing = false;
             if (closed || err || !socket.connected) return;
-            for (const e of data.events) apply(state.current, e);
+            for (const e of data.events) confirm(e);
+            redraw.current();
             if (state.current.seq < data.seq) return sync();
             setRole(data.role);
             ready = true;
-            redraw.current();
             flush.current();
           },
         );
@@ -61,13 +69,27 @@ export function useBoard(id: string) {
       busy = true;
       socket.timeout(5000).emit("op", cmd, (err: Error, result: string) => {
         busy = false;
+        if (closed) return;
+        if (!pending.current.has(cmd.id)) {
+          flush.current();
+          return;
+        }
         if (err || result === "retry") {
-          if (!closed) setTimeout(() => flush.current(), 800);
+          setTimeout(() => {
+            if (!closed) flush.current();
+          }, 800);
+          return;
+        }
+        if (result === "ok") {
+          // Keep the preview during recovery. A timed-out sync is retried
+          // by the normal reconnect timer rather than resending the edit.
+          ready = false;
+          sync();
           return;
         }
         pending.current.delete(cmd.id);
-        if (result !== "ok") setError("Edit rejected: " + result);
-        else if (!state.current.ops[cmd.id]) sync();
+        setError("Edit rejected: " + result);
+        refreshPreview.current();
         flush.current();
       });
     };
@@ -100,7 +122,7 @@ export function useBoard(id: string) {
       pointer.current();
     });
     socket.on("change", (e: Change) => {
-      if (apply(state.current, e)) redraw.current(e);
+      if (confirm(e)) redraw.current(e);
       else if (e.seq > state.current.seq) sync();
     });
     const offline = () => {
@@ -135,6 +157,7 @@ export function useBoard(id: string) {
   }, [socket]);
   function send(cmd: Command) {
     pending.current.set(cmd.id, cmd);
+    if (cmd.kind === "draw") refreshPreview.current();
     flush.current();
   }
   return {
@@ -146,6 +169,7 @@ export function useBoard(id: string) {
     users,
     cursors,
     redraw,
+    refreshPreview,
     pointer,
     socket,
     error,
