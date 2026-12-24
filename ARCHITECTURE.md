@@ -1,113 +1,26 @@
-# 🏗️ ARCHITECTURE.md — Collaborative Real-Time Drawing Canvas
+# Architecture
 
-This document explains how real-time drawing works, how messages are sent using WebSockets, how undo/redo is handled globally, why certain optimizations were chosen, and how simultaneous drawing conflicts are resolved.
+## Boundaries
 
----
+React renders authentication, dashboard, sharing and the board shell. Zustand stores tool preferences. The [connection hook](./client/src/useBoard.ts) keeps the event index, retry queue and cursor positions in refs. The [drawing surface](./client/src/Canvas.tsx) uses separate canvases for committed objects, transient previews and collaborator cursors. Inverse camera transforms convert pointer positions to world coordinates. New drawings paint incrementally; camera changes, transforms and history edits rebuild visible objects. Previews use animation frames and sampled volatile messages. Image decoding is cached per mounted board.
 
-##  Data Flow Diagram — How Drawing Events Flow
+## Authentication and access
 
-The diagram below shows how a user action becomes a canvas update for everyone:
+POST /api/register and /api/login issue a one-day HttpOnly SameSite=Strict JWT cookie. Passwords use bcrypt (cost 12). POST /api/logout clears the browser cookie; it does not revoke a previously copied token. GET /api/boards returns the caller's memberships. POST /api/boards creates a board. PUT /api/boards/:id changes an existing account's role; DELETE removes the board. Only owners can perform the last two actions.
 
-![Data Flow Diagram](./docs/data_flow_detailed.png)
+The server validates the socket cookie and board membership before connecting and joining. The room ID comes from the authenticated handshake, never an edit. Socket expiration, owner-triggered disconnects, periodic membership checks and write-time role checks restrict access. Viewers can share cursors but cannot preview or commit changes. HTTP bodies are limited to 8 KB; socket messages to 450,000 bytes. Zod checks tool names, coordinates, sizes and UUIDs. HTTP limits are per IP per process and socket limits are per connection. Production deployments should also apply gateway limits and configure trusted proxies for their topology.
 
----
+## Ordering, persistence and recovery
 
-### 🔍 Explanation (Flow Summary)
+1. A completed edit gets a client UUID. The sender queues it and sends one at a time. Volatile previews are not history.
+2. The server checks membership, catches up its cache from the durable log and rejects duplicate insertion. The primary key is board UUID plus sequence number. Concurrent writers compete for the next slot; a loser reloads missing events and retries. MongoDB, not Redis, arbitrates this sequence.
+3. After insertion, the server broadcasts the accepted event including author and sequence to the board, including the sender, and acknowledges it. No second local insertion occurs. An acknowledgement timeout retries the same UUID. A version probe catches missed broadcasts.
+4. The [shared reducer](./shared/state.ts) accepts only the next sequence. Undo/redo moves IDs between author-specific stacks and toggles visibility. New edits clear only that author's redo stack. A transform references the drawing's ID; the last visible absolute transform in server order wins.
+5. On connection or a sequence gap, sync returns events after the client's contiguous version. SQLite or MongoDB stores users, boards, operations and a latest reducer checkpoint per board every 500 edits. Cold servers restore the checkpoint and replay the tail. Redis routes room traffic across processes, not durable edits.
 
-| Step | Component | What happens |
-|------|-----------|--------------|
-| 1 | **User** | Draws using mouse/touch on canvas |
-| 2 | **canvas.js** | Captures stroke points as the user draws |
-| 3 | **websocket.js** | Sends real-time updates (`draw`) and finalized operations (`op`) |
-| 4 | **server.js (Socket.IO)** | Saves and broadcasts operations to all connected users |
-| 5 | **drawing-state.js** | Manages shared history + undo/redo logic |
-| 6 | **Clients** | Receive operations & redraw strokes consistently |
+## Limits
 
----
-
-##  WebSocket Protocol — Messages Sent & Received
-
-The app uses **Socket.IO** to keep all users synchronized.
-
-| Event | Direction | Payload | Purpose |
-|--------|----------|----------|---------|
-| `draw` | Client ➜ Server ➜ Other Clients | `{ tool, color, width, points, temp: true }` | Temporary preview while drawing (not stored). |
-| `op` | Client ➜ Server ➜ All Clients | `{ tool, color, width, startX, startY, endX, endY, active: true }` | Final operation saved into shared canvas history. |
-| `undo` / `redo` | Client ➜ Server ➜ All Clients | *(no payload)* | Server updates history and broadcasts latest state. |
-| `history` | Server ➜ Client | `[ {op1}, {op2}, ... ]` | Sends active operations to new users. |
-| `pointer` | Client ➜ Server ➜ Other Clients | `{ clientId, username, color, x, y }` | Real-time cursor sharing. |
-| `userList` | Server ➜ All Clients | `[ {id, username, color} ]` | Keeps UI updated with active users. |
-| `removeCursor` | Server ➜ All Clients | `{ clientId }` | Removes cursor when user disconnects. |
-
-> `draw` = preview  
-> `op` = final committed stroke stored by server
-
----
-
-##  Undo/Redo Strategy — Handling Global Operations
-
-The server maintains a **shared global history** of canvas actions using two arrays:
-
-ops[] → active and inactive operations (full history)
-undoneStack[] → temporarily removed operations (used for redo)
-
-
-How undo works:
-1. Server finds the **latest active** operation.
-2. Marks it as `active = false`, pushes it into `undoneStack`.
-3. Sends updated `history` to all clients → all canvases update the same way.
-
-How redo works:
-1. Server restores the last operation from `undoneStack`.
-2. Marks it active again and broadcasts updated `history`.
-
-Because undo/redo is controlled **only by the server**, the canvas remains consistent for all users.
-
-> Undo/Redo is **not per-user**, it affects the shared canvas for everyone.
-
----
-
-##  Performance Decisions — Why These Optimizations Were Chosen
-
-To keep collaboration smooth and low-latency:
-
-- **Only small preview segments are sent while drawing** (`draw` events).
-- **Only one final operation is stored per stroke** (`op` event).
-- Canvas is redrawn **only when needed** (undo/redo or history update).
-- Server stores **operations**, not screenshots — allows efficient canvas rebuild.
-- Cursor updates (`pointer`) are sent **separately** to avoid clogging drawing events.
-
-These decisions reduce WebSocket payload size, CPU usage, and keep rendering fast even when multiple users draw simultaneously.
-
----
-
-##  Conflict Resolution — Handling Simultaneous Drawing
-
-There is **no canvas locking**. Users can draw at the same time.
-
-- Each drawing action becomes a separate operation.
-- Server processes operations FIFO (first in, first out).
-- Every operation gets a unique ID and is added to global history.
-- Undo always removes the **latest global operation**, not the latest user action.
-
-This ensures:
-- No race conditions
-- No overwriting of strokes
-- Consistent canvas for every user
-
-> Simultaneous drawing becomes a list of ordered operations — not a conflict.
-
----
-
-### Summary
-
-| Feature | How it's handled |
-|---------|------------------|
-| Real-time drawing | WebSockets (`draw` + `op`) |
-| Global undo/redo | Server maintains `ops[]` + `undoneStack[]` |
-| Multi-user sync | Server broadcasts operations to all clients |
-| No conflicts | Server orders operations FIFO + UUIDs |
-| Performance | Only diffs sent, minimal rendering, lightweight ops |
-
----
-
+- Checkpoints include the operation index for deduplication and undo. They reduce server replay, not history size. Large checkpoints may exceed MongoDB's document limit; failed checkpoints fall back to the log. New clients still receive full history. Large boards need paginated sync, bounded history and separate image storage.
+- Offline queues are tab-local. Reauthentication, revoked access, tab closure or reload can interrupt pending edits. Concurrent permission changes and deletion are not transactional with in-flight writes.
+- Cursor and preview messages can be dropped. The eraser is an ordered compositing stroke, not object deletion. Selection uses bounding boxes, not pixel-perfect hit testing.
+- The local load harness is not a multi-host test. Run a separate cross-replica test before relying on horizontal scaling.

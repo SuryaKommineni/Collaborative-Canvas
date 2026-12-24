@@ -1,0 +1,19 @@
+services:
+  canvas:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a random secret of at least 32 characters}
+      MONGO_URI: mongodb://mongo:27017/canvas
+      REDIS_URL: redis://redis:6379
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+      NODE_ENV: ${NODE_ENV:-development}
+    depends_on: [mongo, redis]
+    restart: unless-stopped
+  mongo:
+    image: mongo:8
+    volumes: [boards:/data/db]
+  redis:
+    image: redis:7-alpine
+volumes:
+  boards: {}

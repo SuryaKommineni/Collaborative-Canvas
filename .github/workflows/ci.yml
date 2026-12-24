@@ -1,0 +1,33 @@
+name: Canvas
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8
+        ports: ['27017:27017']
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run coverage
+      - run: npm test
+        env:
+          MONGO_URI: mongodb://127.0.0.1:27017/canvas_test
+          REDIS_URL: redis://127.0.0.1:6379
+          JWT_SECRET: ci-test-only-ephemeral-secret-123456789
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - run: docker build -t canvas .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: canvas-client
+          path: dist
